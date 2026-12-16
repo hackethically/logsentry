@@ -1,6 +1,15 @@
-"""LogSentry - Week 1: log parser. Week 2: brute-force detection."""
+"""LogSentry - authentication log analyser.
+
+Week 1: parse logs          Week 2: detect brute force / password spraying
+Week 3: Linux auth.log format, CSV + JSON export, safe error handling, --follow
+"""
 import argparse
+import csv
+import json
+import os
 import re
+import sys
+import time
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 
@@ -8,11 +17,21 @@ from datetime import datetime, timedelta
 FAIL_THRESHOLD = 5          # failures needed to flag an IP / user
 WINDOW_SECONDS = 120        # ...within this many seconds
 SPRAY_USER_THRESHOLD = 4    # distinct usernames from one IP => password spraying
-TOP_N = 5                   # how many rows in the "top" lists
+TOP_N = 5                   # rows in the "top" lists
+FOLLOW_POLL_SECONDS = 0.5   # how often --follow checks for new lines
 # ================================================================
 
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
+FORMATS = ("simple", "auth")
+DEFAULT_FILES = {"simple": "sample_auth.log", "auth": "sample_syslog_auth.log"}
+CSV_FIELDS = ["time", "ip", "user", "count", "rule"]
 
+
+class LogError(Exception):
+    """A problem the user can fix. The message is shown as-is, no traceback."""
+
+
+# ---------------- format 1: simple (Week 1) ----------------
 LOG_PATTERN = re.compile(
     r"^(?P<timestamp>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) "
     r"(?P<status>SUCCESS|FAILED) "
@@ -21,9 +40,8 @@ LOG_PATTERN = re.compile(
 )
 
 
-# ---------------- Week 1: parsing ----------------
 def parse_line(line):
-    """Return a dict (with a datetime under 'time') or None if invalid."""
+    """Parse the simple format. Return a dict (with a datetime) or None."""
     match = LOG_PATTERN.match(line.strip())
     if match is None:
         return None
@@ -35,20 +53,95 @@ def parse_line(line):
     return entry
 
 
-def parse_file(path):
-    """Return (entries, malformed_count)."""
-    entries, malformed = [], 0
-    with open(path, "r") as f:
-        for line in f:
-            entry = parse_line(line)
-            if entry:
-                entries.append(entry)
-            else:
-                malformed += 1
-    return entries, malformed
+# ---------------- format 2: Linux auth.log (Week 3) ----------------
+# Example:
+# Dec 12 09:15:32 demo-vm sshd[1234]: Failed password for invalid user admin from 192.168.1.99 port 51234 ssh2
+SYSLOG_PREFIX = re.compile(
+    r"^(?P<month>[A-Z][a-z]{2})\s+(?P<day>\d{1,2})\s+(?P<clock>\d{2}:\d{2}:\d{2})\s+"
+    r"(?P<host>\S+)\s+(?P<proc>[\w./-]+)(?:\[\d+\])?:\s+(?P<msg>.*)$"
+)
+SSH_RESULT = re.compile(
+    r"^(?P<result>Failed|Accepted) (?P<method>\S+) for (?:invalid user )?"
+    r"(?P<user>[\w.-]+) from (?P<ip>[0-9A-Fa-f:.]+) port \d+"
+)
 
 
-# ---------------- Week 2: detection ----------------
+def parse_auth_line(line, year):
+    """Parse an sshd login line from auth.log. Syslog has no year, so we pass one in."""
+    m = SYSLOG_PREFIX.match(line.strip())
+    if m is None or not m["proc"].startswith("sshd"):
+        return None
+    r = SSH_RESULT.match(m["msg"])
+    if r is None:
+        return None
+    try:
+        when = datetime.strptime(
+            f"{year} {m['month']} {int(m['day'])} {m['clock']}", "%Y %b %d %H:%M:%S")
+    except ValueError:          # e.g. Feb 30
+        return None
+    return {
+        "timestamp": when.strftime(TIME_FORMAT),
+        "status": "SUCCESS" if r["result"] == "Accepted" else "FAILED",
+        "user": r["user"],
+        "ip": r["ip"],
+        "time": when,
+    }
+
+
+def get_parser(fmt, year):
+    """Pick the parser function for --format."""
+    if fmt == "simple":
+        return parse_line
+    return lambda line: parse_auth_line(line, year)
+
+
+# ---------------- reading files safely ----------------
+def open_log(path):
+    """Open a log file or raise a LogError with a helpful message."""
+    if os.path.isdir(path):
+        raise LogError(f"'{path}' is a folder, not a log file.")
+    try:
+        return open(path, "r", encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        raise LogError(f"file '{path}' not found. Check the name and folder "
+                       f"(current folder: {os.getcwd()}).")
+    except PermissionError:
+        raise LogError(f"no permission to read '{path}'. For system logs, make a copy "
+                       f"first: sudo cp {path} ~/real_auth.log && sudo chown $USER ~/real_auth.log")
+    except OSError as e:
+        raise LogError(f"could not open '{path}': {e.strerror}")
+
+
+def read_log(path, parser, fmt="simple"):
+    """Return (entries, stats). Never crashes on bad lines."""
+    entries = []
+    stats = {"total": 0, "malformed": 0, "ignored": 0}
+    try:
+        with open_log(path) as f:
+            for line in f:
+                stats["total"] += 1
+                entry = parser(line)
+                if entry:
+                    entries.append(entry)
+                elif fmt == "auth" and SYSLOG_PREFIX.match(line.strip()):
+                    stats["ignored"] += 1      # valid syslog line, just not a login event
+                else:
+                    stats["malformed"] += 1
+    except OSError as e:
+        raise LogError(f"error while reading '{path}': {e.strerror}")
+
+    if stats["total"] == 0:
+        raise LogError(f"'{path}' is empty - nothing to analyse.")
+    if not entries:
+        if stats["ignored"]:
+            raise LogError(f"no ssh login events found in '{path}' "
+                           f"({stats['ignored']} other log lines were ignored).")
+        raise LogError(f"no lines in '{path}' matched --format {fmt}. "
+                       f"Did you choose the right format? Options: {', '.join(FORMATS)}.")
+    return entries, stats
+
+
+# ---------------- detection (Week 2) ----------------
 def count_failures(entries, field):
     """Counter of failed logins grouped by 'ip' or 'user'."""
     return Counter(e[field] for e in entries if e["status"] == "FAILED")
@@ -56,22 +149,26 @@ def count_failures(entries, field):
 
 def find_bursts(entries, field="ip", threshold=FAIL_THRESHOLD,
                 window_seconds=WINDOW_SECONDS):
-    """Flag any ip/user with >= threshold failures inside the time window.
-    Returns {key: {"count": n, "first": datetime}}."""
-    times_by_key = defaultdict(list)
+    """Flag any ip/user with >= threshold failures inside the time window."""
+    events_by_key = defaultdict(list)
     for e in entries:
         if e["status"] == "FAILED":
-            times_by_key[e[field]].append(e["time"])
+            events_by_key[e[field]].append(e)
 
     window = timedelta(seconds=window_seconds)
     flagged = {}
-    for key, times in times_by_key.items():
-        times.sort()                                   # time order matters
-        for i in range(len(times) - threshold + 1):
-            # the oldest failure in this group of `threshold` vs the newest
-            if times[i + threshold - 1] - times[i] <= window:
-                count = sum(1 for t in times[i:] if t - times[i] <= window)
-                flagged[key] = {"count": count, "first": times[i]}
+    for key, events in events_by_key.items():
+        events.sort(key=lambda e: e["time"])                 # time order matters
+        for i in range(len(events) - threshold + 1):
+            if events[i + threshold - 1]["time"] - events[i]["time"] <= window:
+                group = [e for e in events[i:]
+                         if e["time"] - events[i]["time"] <= window]
+                flagged[key] = {
+                    "count": len(group),
+                    "first": events[i]["time"],
+                    "users": sorted({e["user"] for e in group}),
+                    "ips": sorted({e["ip"] for e in group}),
+                }
                 break
     return flagged
 
@@ -84,74 +181,184 @@ def find_spraying(entries, min_users=SPRAY_USER_THRESHOLD,
         if e["status"] == "FAILED":
             events_by_ip[e["ip"]].append((e["time"], e["user"]))
 
-    window = timedelta(seconds=window_seconds)
     flagged = {}
     for ip, events in events_by_ip.items():
         events.sort()
         for start_time, _ in events:
-            users = {u for t, u in events if 0 <= (t - start_time).total_seconds() <= window.total_seconds()}
+            users = {u for t, u in events
+                     if 0 <= (t - start_time).total_seconds() <= window_seconds}
             if len(users) >= min_users:
                 flagged[ip] = {"users": sorted(users), "first": start_time}
                 break
     return flagged
 
 
-# ---------------- reporting ----------------
+def build_alerts(entries):
+    """Run every rule and return alerts as dicts: time, ip, user, count, rule."""
+    alerts = []
+    for ip, info in find_bursts(entries, "ip").items():
+        alerts.append({"time": info["first"].strftime(TIME_FORMAT), "ip": ip,
+                       "user": ",".join(info["users"]), "count": info["count"],
+                       "rule": "brute_force_ip"})
+    for user, info in find_bursts(entries, "user").items():
+        alerts.append({"time": info["first"].strftime(TIME_FORMAT),
+                       "ip": ",".join(info["ips"]), "user": user,
+                       "count": info["count"], "rule": "brute_force_user"})
+    for ip, info in find_spraying(entries).items():
+        alerts.append({"time": info["first"].strftime(TIME_FORMAT), "ip": ip,
+                       "user": ",".join(info["users"]), "count": len(info["users"]),
+                       "rule": "password_spraying"})
+    alerts.sort(key=lambda a: (a["time"], a["rule"]))
+    return alerts
+
+
+# ---------------- export (Week 3) ----------------
+def csv_safe(value):
+    """Stop spreadsheet formula injection: a cell starting with = + - @ can run
+    as a formula in Excel, and usernames come from untrusted log data."""
+    text = str(value)
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+
+def export_alerts(alerts, out_dir):
+    """Write alerts.csv and alerts.json. Returns the two file paths."""
+    csv_path = os.path.join(out_dir, "alerts.csv")
+    json_path = os.path.join(out_dir, "alerts.json")
+    try:
+        os.makedirs(out_dir, exist_ok=True)
+        with open(csv_path, "w", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=CSV_FIELDS)
+            writer.writeheader()
+            for a in alerts:
+                writer.writerow({k: csv_safe(a[k]) for k in CSV_FIELDS})
+        with open(json_path, "w", encoding="utf-8") as f:
+            json.dump(alerts, f, indent=2)
+    except OSError as e:
+        raise LogError(f"could not write results to '{out_dir}': {e.strerror}")
+    return csv_path, json_path
+
+
+# ---------------- terminal output ----------------
 def print_top(title, counter):
     print(f"\n{title}")
     for key, n in counter.most_common(TOP_N):
         print(f"  {key:<15} {n} failures")
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Parse and analyse an authentication log.")
-    parser.add_argument("logfile", nargs="?", default="sample_auth.log",
-                        help="path to the log file (default: sample_auth.log)")
-    parser.add_argument("-v", "--verbose", action="store_true",
-                        help="print every parsed line")
-    args = parser.parse_args()
+def print_table(headers, rows):
+    """Print a left-aligned text table."""
+    cells = [[str(c) if len(str(c)) <= 32 else str(c)[:31] + "…" for c in row] for row in rows]
+    widths = [max(len(h), *(len(r[i]) for r in cells)) for i, h in enumerate(headers)]
+    line = "  ".join("-" * w for w in widths)
+    print("  ".join(h.upper().ljust(w) for h, w in zip(headers, widths)))
+    print(line)
+    for r in cells:
+        print("  ".join(c.ljust(w) for c, w in zip(r, widths)))
 
-    try:
-        entries, malformed = parse_file(args.logfile)
-    except FileNotFoundError:
-        print(f"Error: file '{args.logfile}' not found.")
-        return
 
-    if args.verbose:
-        for e in entries:
-            print(f"{e['timestamp']} | {e['user']:<8} | {e['ip']:<14} | {e['status']}")
-
+def print_report(path, fmt, entries, stats, alerts):
     success = sum(1 for e in entries if e["status"] == "SUCCESS")
-    failed = len(entries) - success
-
     print("=== Summary ===")
-    print(f"Total lines read   : {len(entries) + malformed}")
+    print(f"File               : {path} (format: {fmt})")
+    print(f"Total lines read   : {stats['total']}")
     print(f"Valid lines parsed : {len(entries)}")
     print(f"Successful logins  : {success}")
-    print(f"Failed logins      : {failed}")
-    print(f"Malformed (skipped): {malformed}")
+    print(f"Failed logins      : {len(entries) - success}")
+    print(f"Malformed (skipped): {stats['malformed']}")
+    if fmt == "auth":
+        print(f"Other lines ignored: {stats['ignored']}")
 
     print_top(f"=== Top {TOP_N} IPs by failed logins ===", count_failures(entries, "ip"))
     print_top(f"=== Top {TOP_N} users by failed logins ===", count_failures(entries, "user"))
 
-    print(f"\n=== Alerts (>= {FAIL_THRESHOLD} failures within {WINDOW_SECONDS}s) ===")
-    alerts = find_bursts(entries, "ip")
-    for ip, info in alerts.items():
-        print(f"  [ALERT] Brute force from IP {ip}: {info['count']} failures "
-              f"starting {info['first']}")
-    for user, info in find_bursts(entries, "user").items():
-        print(f"  [ALERT] Account under attack: user '{user}': {info['count']} failures "
-              f"starting {info['first']}")
-    if not alerts:
-        print("  No brute-force bursts detected.")
+    print(f"\n=== Alerts (>= {FAIL_THRESHOLD} failures within {WINDOW_SECONDS}s; "
+          f"spraying = {SPRAY_USER_THRESHOLD}+ users) ===")
+    if alerts:
+        print_table(["time", "rule", "ip", "user", "count"],
+                    [[a["time"], a["rule"], a["ip"], a["user"], a["count"]] for a in alerts])
+    else:
+        print("No alerts - nothing suspicious found.")
 
-    print(f"\n=== Password spraying (>= {SPRAY_USER_THRESHOLD} different users within {WINDOW_SECONDS}s) ===")
-    spray = find_spraying(entries)
-    for ip, info in spray.items():
-        print(f"  [ALERT] IP {ip} tried users {', '.join(info['users'])}")
-    if not spray:
-        print("  No password spraying detected.")
+
+# ---------------- --follow mode (stretch goal) ----------------
+def alert_key(a):
+    """Identity of an alert, so we print each new attack once, not on every line."""
+    return (a["rule"], a["user"] if a["rule"] == "brute_force_user" else a["ip"])
+
+
+def follow(path, parser):
+    """Watch a log file like `tail -f` and print alerts as new lines arrive."""
+    recent, active = [], set()
+    with open_log(path) as f:
+        f.seek(0, os.SEEK_END)                      # only look at NEW lines
+        print(f"Watching {path} - press Ctrl+C to stop.", flush=True)
+        try:
+            while True:
+                pos = f.tell()
+                line = f.readline()
+                if not line or not line.endswith("\n"):
+                    f.seek(pos)                     # nothing yet / half-written line
+                    try:
+                        if os.path.getsize(path) < pos:
+                            f.seek(0)               # file was rotated or truncated
+                    except FileNotFoundError:
+                        pass                        # being rotated; try again shortly
+                    time.sleep(FOLLOW_POLL_SECONDS)
+                    continue
+                entry = parser(line)
+                if not entry:
+                    continue
+                recent.append(entry)
+                newest = entry["time"]
+                recent = [e for e in recent
+                          if abs((newest - e["time"]).total_seconds()) <= WINDOW_SECONDS]
+                if entry["status"] != "FAILED":
+                    continue
+                alerts = build_alerts(recent)
+                for a in alerts:
+                    if alert_key(a) not in active:
+                        print(f"[ALERT] {a['time']}  {a['rule']}  ip={a['ip']}  "
+                              f"user={a['user']}  count={a['count']}", flush=True)
+                active = {alert_key(a) for a in alerts}
+        except KeyboardInterrupt:
+            print("\nStopped.")
+
+
+# ---------------- main ----------------
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Analyse an authentication log.")
+    ap.add_argument("logfile", nargs="?", help="path to the log file "
+                    "(default: the sample file for the chosen format)")
+    ap.add_argument("--format", choices=FORMATS, default="simple",
+                    help="simple = LogSentry sample format, auth = Linux auth.log")
+    ap.add_argument("--year", type=int, default=datetime.now().year,
+                    help="year for auth.log lines, which have none (default: this year)")
+    ap.add_argument("--out-dir", default=".", help="where to write alerts.csv / alerts.json")
+    ap.add_argument("--follow", action="store_true",
+                    help="watch the file and print alerts as new lines appear")
+    ap.add_argument("-v", "--verbose", action="store_true", help="print every parsed line")
+    args = ap.parse_args(argv)
+
+    path = args.logfile or DEFAULT_FILES[args.format]
+    parser = get_parser(args.format, args.year)
+
+    try:
+        if args.follow:
+            follow(path, parser)
+            return 0
+        entries, stats = read_log(path, parser, args.format)
+        if args.verbose:
+            for e in entries:
+                print(f"{e['timestamp']} | {e['user']:<10} | {e['ip']:<15} | {e['status']}")
+        alerts = build_alerts(entries)
+        print_report(path, args.format, entries, stats, alerts)
+        csv_path, json_path = export_alerts(alerts, args.out_dir)
+        print(f"\nExported {len(alerts)} alert(s) to {csv_path} and {json_path}")
+    except LogError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

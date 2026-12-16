@@ -1,0 +1,6 @@
+# Never commit real logs or personal data
+real_*.log
+*.local.log
+# Python junk
+__pycache__/
+.pytest_cache/

@@ -79,3 +79,125 @@ def test_parse_line_gives_datetime_and_rejects_bad_dates():
     good = parse_line("2026-12-12 09:00:00 FAILED user=bob ip=192.168.1.5")
     assert good["time"] == datetime(2026, 12, 12, 9, 0, 0)
     assert parse_line("2026-13-45 09:00:00 FAILED user=bob ip=192.168.1.5") is None
+
+
+# ======================= Week 3 tests =======================
+import csv
+import json
+
+import pytest
+
+from logsentry import (LogError, build_alerts, csv_safe, export_alerts,
+                       parse_auth_line, read_log, get_parser, main)
+from anonymize_log import anonymize
+
+FAIL = "Dec 12 09:15:32 demo-vm sshd[1234]: Failed password for bob from 192.168.1.5 port 51234 ssh2"
+
+
+def test_auth_failed_valid_user():
+    e = parse_auth_line(FAIL, 2026)
+    assert (e["status"], e["user"], e["ip"]) == ("FAILED", "bob", "192.168.1.5")
+    assert e["time"] == datetime(2026, 12, 12, 9, 15, 32)
+
+
+def test_auth_invalid_user_gets_the_real_username():
+    line = "Dec 12 09:15:32 vm sshd[1]: Failed password for invalid user admin from 10.0.0.9 port 22 ssh2"
+    assert parse_auth_line(line, 2026)["user"] == "admin"
+
+
+def test_auth_accepted_publickey_and_single_digit_day():
+    line = "Dec  5 08:01:02 vm sshd[1]: Accepted publickey for alice from 192.168.1.7 port 22 ssh2"
+    e = parse_auth_line(line, 2026)
+    assert e["status"] == "SUCCESS" and e["time"].day == 5
+
+
+def test_auth_ipv6_address():
+    line = "Dec 12 09:15:32 vm sshd[1]: Accepted password for alice from ::1 port 22 ssh2"
+    assert parse_auth_line(line, 2026)["ip"] == "::1"
+
+
+def test_auth_ignores_other_programs_and_garbage():
+    assert parse_auth_line("Dec 12 09:15:32 vm CRON[1]: session opened for user root", 2026) is None
+    assert parse_auth_line("complete nonsense", 2026) is None
+
+
+def test_auth_impossible_date_is_rejected():
+    line = "Feb 30 09:15:32 vm sshd[1]: Failed password for bob from 10.0.0.1 port 22 ssh2"
+    assert parse_auth_line(line, 2026) is None
+
+
+def test_read_log_missing_file_gives_clear_error(tmp_path):
+    with pytest.raises(LogError, match="not found"):
+        read_log(str(tmp_path / "nope.log"), parse_line)
+
+
+def test_read_log_empty_file(tmp_path):
+    p = tmp_path / "empty.log"
+    p.write_text("")
+    with pytest.raises(LogError, match="empty"):
+        read_log(str(p), parse_line)
+
+
+def test_read_log_folder_instead_of_file(tmp_path):
+    with pytest.raises(LogError, match="folder"):
+        read_log(str(tmp_path), parse_line)
+
+
+def test_read_log_wrong_format_suggests_format(tmp_path):
+    p = tmp_path / "x.log"
+    p.write_text(FAIL + "\n")
+    with pytest.raises(LogError, match="--format"):
+        read_log(str(p), parse_line, "simple")      # auth line read as simple
+
+
+def test_read_log_binary_junk_does_not_crash(tmp_path):
+    p = tmp_path / "junk.log"
+    p.write_bytes(b"\xff\xfe\x00\x01garbage\n\x80\x81\n")
+    with pytest.raises(LogError):
+        read_log(str(p), parse_line)
+
+
+def test_read_log_counts_malformed_and_ignored(tmp_path):
+    p = tmp_path / "a.log"
+    p.write_text(FAIL + "\n"
+                 "Dec 12 09:16:00 vm CRON[1]: session opened\n"
+                 "garbage\n")
+    entries, stats = read_log(str(p), get_parser("auth", 2026), "auth")
+    assert len(entries) == 1 and stats["ignored"] == 1 and stats["malformed"] == 1
+
+
+def test_export_writes_csv_and_json(tmp_path):
+    entries = [make(s * 10) for s in range(5)]
+    alerts = build_alerts(entries)
+    assert alerts and alerts[0]["rule"] in ("brute_force_ip", "brute_force_user")
+    csv_path, json_path = export_alerts(alerts, str(tmp_path))
+    rows = list(csv.DictReader(open(csv_path, newline="")))
+    assert set(rows[0]) == {"time", "ip", "user", "count", "rule"}
+    assert json.load(open(json_path)) == alerts
+
+
+def test_export_with_no_alerts_still_writes_files(tmp_path):
+    csv_path, json_path = export_alerts([], str(tmp_path))
+    assert open(csv_path).read().startswith("time,ip,user,count,rule")
+    assert json.load(open(json_path)) == []
+
+
+def test_csv_formula_injection_is_neutralised():
+    assert csv_safe("=cmd|' /C calc'!A0").startswith("'")
+    assert csv_safe("alice") == "alice"
+    assert csv_safe(5) == "5"
+
+
+def test_main_missing_file_exits_cleanly(capsys):
+    assert main(["does_not_exist.log"]) == 1
+    assert "not found" in capsys.readouterr().err
+
+
+def test_anonymizer_removes_real_names_and_ips():
+    real = ["Dec 12 09:00:00 gunjan-laptop sshd[77]: Failed password for invalid user gunjan from 49.36.10.20 port 4000 ssh2",
+            "Dec 12 09:00:05 gunjan-laptop sshd[77]: Accepted publickey for priya from 2401:4900::1 port 22 ssh2",
+            "Dec 12 09:00:09 gunjan-laptop sudo: gunjan : COMMAND=/bin/ls"]
+    out = "\n".join(anonymize(real))
+    for secret in ("gunjan", "priya", "49.36.10.20", "2401:4900", "laptop"):
+        assert secret not in out
+    assert out.count("\n") == 1          # sudo line dropped, 2 ssh lines kept

@@ -1,0 +1,64 @@
+Dec 12 09:00:46 demo-vm sshd[12982]: Accepted password for alice from 192.168.1.19 port 32373 ssh2
+Dec 12 09:02:05 demo-vm sudo: bob : TTY=pts/0 ; PWD=/home/bob ; USER=root ; COMMAND=/usr/bin/apt update
+Dec 12 09:02:14 demo-vm sshd[19056]: Accepted password for alice from 192.168.1.15 port 37886 ssh2
+Dec 12 09:03:00 demo-vm sshd[12948]: Accepted publickey for alice from ::1 port 56495 ssh2
+Dec 12 09:03:13 demo-vm sudo: alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/apt update
+Dec 12 09:03:46 demo-vm sshd[2624]: Accepted publickey for alice from 192.168.1.50 port 48910 ssh2
+Dec 12 09:04:19 demo-vm sshd[5726]: Accepted publickey for bob from 192.168.1.12 port 39489 ssh2
+Dec 12 09:05:00 demo-vm sshd[22396]: Failed password for bob from 192.168.1.77 port 45711 ssh2
+this is not a syslog line
+Dec 12 09:05:33 demo-vm sshd[4376]: Accepted password for admin from 192.168.1.17 port 56742 ssh2
+Dec 12 09:06:52 demo-vm sshd[19493]: Accepted password for charlie from 192.168.1.46 port 33192 ssh2
+Dec 12 09:07:04 demo-vm sshd[15011]: Failed password for guest from 192.168.1.49 port 47423 ssh2
+Dec 12 09:07:49 demo-vm sshd[9140]: Accepted publickey for diana from 192.168.1.39 port 41848 ssh2
+Dec 12 09:08:17 demo-vm CRON[19822]: pam_unix(cron:session): session opened for user root(uid=0) by (uid=0)
+Dec 12 09:09:00 demo-vm sshd[10435]: Accepted publickey for charlie from 192.168.1.43 port 53902 ssh2
+Dec 12 09:10:22 demo-vm sshd[25809]: Failed password for diana from 192.168.1.14 port 35405 ssh2
+Dec 12 09:11:10 demo-vm sshd[2284]: Connection closed by authenticating user diana 192.168.1.19 port 40022 [preauth]
+Dec 12 09:12:40 demo-vm CRON[26857]: pam_unix(cron:session): session opened for user root(uid=0) by (uid=0)
+Dec 12 09:13:25 demo-vm CRON[17275]: pam_unix(cron:session): session opened for user root(uid=0) by (uid=0)
+Dec 12 09:14:44 demo-vm sshd[16535]: Failed password for alice from 192.168.1.39 port 38845 ssh2
+Dec 12 09:16:14 demo-vm sshd[22205]: Failed password for guest from 192.168.1.14 port 40145 ssh2
+Dec 12 09:17:00 demo-vm sshd[27202]: Failed password for bob from 192.168.1.77 port 41272 ssh2
+Dec 12 09:17:32 demo-vm sudo: charlie : TTY=pts/0 ; PWD=/home/charlie ; USER=root ; COMMAND=/usr/bin/apt update
+Dec 12 09:18:26 demo-vm sshd[21018]: Accepted password for diana from 192.168.1.52 port 41647 ssh2
+Dec 12 09:18:45 demo-vm sshd[25194]: Failed password for charlie from 192.168.1.41 port 34238 ssh2
+Dec 12 09:19:21 demo-vm sshd[15718]: Accepted password for diana from 192.168.1.35 port 32640 ssh2
+Dec 12 09:20:17 demo-vm sshd[29311]: Accepted publickey for bob from 192.168.1.45 port 56846 ssh2
+Dec 12 09:21:32 demo-vm CRON[23371]: pam_unix(cron:session): session opened for user root(uid=0) by (uid=0)
+Dec 12 09:22:25 demo-vm sshd[8600]: Failed password for bob from 192.168.1.24 port 34957 ssh2
+Dec 12 09:23:54 demo-vm sshd[9609]: Failed password for admin from 192.168.1.24 port 35975 ssh2
+Dec 12 09:24:35 demo-vm sshd[20982]: Failed password for admin from 192.168.1.10 port 42099 ssh2
+Dec 12 09:25:52 demo-vm sshd[29154]: Connection closed by authenticating user guest 192.168.1.30 port 40022 [preauth]
+Dec 12 09:27:02 demo-vm sshd[29540]: Accepted publickey for guest from 192.168.1.49 port 31769 ssh2
+Dec 12 09:28:18 demo-vm sshd[21784]: Accepted publickey for diana from 192.168.1.35 port 33392 ssh2
+Dec 12 09:29:00 demo-vm sshd[3778]: Failed password for bob from 192.168.1.77 port 51074 ssh2
+Dec 12 09:29:14 demo-vm sshd[6318]: Failed password for bob from 192.168.1.13 port 44438 ssh2
+Dec 12 09:29:33 demo-vm sshd[18583]: Accepted password for alice from 192.168.1.31 port 30007 ssh2
+Dec 12 09:29:50 demo-vm sshd[21121]: Accepted password for alice from 192.168.1.33 port 58650 ssh2
+Dec 12 09:30:00 demo-vm sshd[24314]: Failed password for invalid user test from 192.168.1.88 port 55634 ssh2
+Dec 12 09:30:05 demo-vm sshd[7531]: Failed password for invalid user guest from 192.168.1.88 port 54580 ssh2
+
+Dec 12 09:30:10 demo-vm sshd[6849]: Failed password for invalid user oracle from 192.168.1.88 port 45664 ssh2
+Dec 12 09:30:15 demo-vm sshd[26858]: Failed password for invalid user ubuntu from 192.168.1.88 port 44218 ssh2
+Dec 12 09:30:43 demo-vm sshd[16536]: Accepted publickey for charlie from 192.168.1.19 port 49735 ssh2
+Dec 12 09:31:03 demo-vm sudo: diana : TTY=pts/0 ; PWD=/home/diana ; USER=root ; COMMAND=/usr/bin/apt update
+Dec 12 09:32:09 demo-vm sshd[25259]: Accepted publickey for bob from 192.168.1.40 port 33348 ssh2
+Dec 12 09:32:47 demo-vm sudo: bob : TTY=pts/0 ; PWD=/home/bob ; USER=root ; COMMAND=/usr/bin/apt update
+Dec 12 09:33:58 demo-vm sshd[5803]: Failed password for admin from 192.168.1.11 port 41853 ssh2
+Dec 12 09:35:12 demo-vm CRON[22067]: pam_unix(cron:session): session opened for user root(uid=0) by (uid=0)
+Dec 12 09:35:28 demo-vm sudo: admin : TTY=pts/0 ; PWD=/home/admin ; USER=root ; COMMAND=/usr/bin/apt update
+Dec 12 09:36:19 demo-vm sshd[21854]: Accepted publickey for bob from 192.168.1.20 port 47451 ssh2
+Dec 12 09:36:52 demo-vm CRON[27413]: pam_unix(cron:session): session opened for user root(uid=0) by (uid=0)
+Dec 12 09:37:27 demo-vm CRON[7550]: pam_unix(cron:session): session opened for user root(uid=0) by (uid=0)
+Dec 12 09:38:38 demo-vm sshd[16474]: Accepted publickey for alice from 192.168.1.41 port 30915 ssh2
+Dec 12 09:39:16 demo-vm CRON[15654]: pam_unix(cron:session): session opened for user root(uid=0) by (uid=0)
+Dec 12 09:39:18 demo-vm sshd[8224]: Failed password for invalid user admin from 192.168.1.99 port 32639 ssh2
+Dec 12 09:39:20 demo-vm sshd[8433]: Failed password for invalid user admin from 192.168.1.99 port 33347 ssh2
+Dec 12 09:39:22 demo-vm sshd[7445]: Failed password for invalid user admin from 192.168.1.99 port 45403 ssh2
+Dec 12 09:39:24 demo-vm sshd[7696]: Failed password for invalid user admin from 192.168.1.99 port 41066 ssh2
+Dec 12 09:39:26 demo-vm sshd[21449]: Failed password for invalid user admin from 192.168.1.99 port 45815 ssh2
+Dec 12 09:39:28 demo-vm sshd[20997]: Failed password for invalid user admin from 192.168.1.99 port 59501 ssh2
+Dec 12 09:39:30 demo-vm sshd[1062]: Failed password for invalid user admin from 192.168.1.99 port 57539 ssh2
+Dec 12 09:41:00 demo-vm sshd[22646]: Failed password for bob from 192.168.1.77 port 57349 ssh2
+Dec 12 09:53:00 demo-vm sshd[13731]: Failed password for bob from 192.168.1.77 port 33929 ssh2

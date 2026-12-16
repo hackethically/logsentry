@@ -1,48 +1,97 @@
-"""Generate a fake authentication log for LogSentry.
-All users and IPs are made up (private 192.168.1.x range)."""
+"""Generate FAKE authentication logs for LogSentry.
+Creates two files, all users and IPs are made up (private 192.168.1.x range):
+  sample_auth.log          - simple LogSentry format
+  sample_syslog_auth.log   - Linux auth.log (syslog) format
+"""
 import random
 from datetime import datetime, timedelta
 
-random.seed(42)  # same output every run
-
-users = ["alice", "bob", "charlie", "diana", "admin", "guest"]
-start = datetime(2026, 12, 12, 9, 0, 0)
-lines = []   # list of (datetime, text) so we can sort by time at the end
-t = start
+START = datetime(2026, 12, 12, 9, 0, 0)
+USERS = ["alice", "bob", "charlie", "diana", "admin", "guest"]
 
 
-def add(when, status, user, ip):
-    lines.append((when, f"{when:%Y-%m-%d %H:%M:%S} {status} user={user} ip={ip}"))
+# ------------------------------------------------------------------ simple
+def make_simple():
+    random.seed(42)
+    lines, t = [], START
+
+    def add(when, status, user, ip):
+        lines.append((when, f"{when:%Y-%m-%d %H:%M:%S} {status} user={user} ip={ip}"))
+
+    for _ in range(58):                                    # normal traffic
+        t += timedelta(seconds=random.randint(5, 90))
+        add(t, random.choices(["SUCCESS", "FAILED"], weights=[60, 40])[0],
+            random.choice(USERS), f"192.168.1.{random.randint(10, 60)}")
+    for _ in range(6):                                     # brute force
+        t += timedelta(seconds=2)
+        add(t, "FAILED", "admin", "192.168.1.99")
+    for k in range(5):                                     # slow: NOT flagged
+        add(START + timedelta(minutes=5 + 12 * k), "FAILED", "bob", "192.168.1.77")
+    for k, u in enumerate(["alice", "bob", "charlie", "diana"]):   # spraying
+        add(START + timedelta(minutes=30, seconds=5 * k), "FAILED", u, "192.168.1.88")
+
+    lines.sort(key=lambda p: p[0])
+    text = [l for _, l in lines]
+    text.insert(10, "this line is garbage")
+    text.insert(30, "2026-12-12 09:20:00 SUCCESS user=alice")   # missing IP
+    text.insert(50, "")
+    with open("sample_auth.log", "w") as f:
+        f.write("\n".join(text) + "\n")
+    print(f"Wrote {len(text)} lines to sample_auth.log")
 
 
-# 1) Normal background traffic
-for i in range(58):
-    t += timedelta(seconds=random.randint(5, 90))
-    add(t, random.choices(["SUCCESS", "FAILED"], weights=[60, 40])[0],
-        random.choice(users), f"192.168.1.{random.randint(10, 60)}")
+# ------------------------------------------------------------------ syslog
+def make_syslog():
+    rng = random.Random(7)
+    events, t = [], START
 
-# 2) Brute force: 6 failures in 12 seconds from one IP (SHOULD be flagged)
-for _ in range(6):
-    t += timedelta(seconds=2)
-    add(t, "FAILED", "admin", "192.168.1.99")
+    def sysline(when, proc, text, pid=True):
+        tag = f"{proc}[{rng.randint(1000, 30000)}]" if pid else proc
+        events.append((when, f"{when:%b} {when.day:>2} {when:%H:%M:%S} demo-vm {tag}: {text}"))
 
-# 3) Slow attempts: 5 failures spread over an hour (should NOT be flagged)
-for k in range(5):
-    add(start + timedelta(minutes=5 + 12 * k), "FAILED", "bob", "192.168.1.77")
+    def ssh(when, result, user, ip, invalid=False):
+        port = rng.randint(30000, 60000)
+        who = f"invalid user {user}" if invalid else user
+        if result == "Failed":
+            sysline(when, "sshd", f"Failed password for {who} from {ip} port {port} ssh2")
+        else:
+            method = rng.choice(["password", "publickey"])
+            sysline(when, "sshd", f"Accepted {method} for {user} from {ip} port {port} ssh2")
 
-# 4) Password spraying: 4 different users, 1 failure each, from one IP
-for k, u in enumerate(["alice", "bob", "charlie", "diana"]):
-    add(start + timedelta(minutes=30, seconds=5 * k), "FAILED", u, "192.168.1.88")
+    for _ in range(45):                                    # normal traffic + noise
+        t += timedelta(seconds=rng.randint(5, 90))
+        ip = f"192.168.1.{rng.randint(10, 60)}"
+        kind = rng.choices(["fail", "ok", "cron", "sudo", "closed"], weights=[22, 45, 15, 10, 8])[0]
+        user = rng.choice(USERS)
+        if kind == "fail":
+            ssh(t, "Failed", user, ip)
+        elif kind == "ok":
+            ssh(t, "Accepted", user, ip)
+        elif kind == "cron":
+            sysline(t, "CRON", "pam_unix(cron:session): session opened for user root(uid=0) by (uid=0)")
+        elif kind == "sudo":
+            sysline(t, "sudo", f"{user} : TTY=pts/0 ; PWD=/home/{user} ; USER=root ; "
+                    "COMMAND=/usr/bin/apt update", pid=False)
+        else:
+            sysline(t, "sshd", f"Connection closed by authenticating user {user} {ip} port 40022 [preauth]")
 
-lines.sort(key=lambda pair: pair[0])
-text = [line for _, line in lines]
+    ssh(START + timedelta(minutes=3), "Accepted", "alice", "::1")        # IPv6 login
+    for _ in range(7):                                                   # brute force
+        t += timedelta(seconds=2)
+        ssh(t, "Failed", "admin", "192.168.1.99", invalid=True)
+    for k in range(5):                                                   # slow: NOT flagged
+        ssh(START + timedelta(minutes=5 + 12 * k), "Failed", "bob", "192.168.1.77")
+    for k, u in enumerate(["test", "guest", "oracle", "ubuntu"]):        # spraying
+        ssh(START + timedelta(minutes=30, seconds=5 * k), "Failed", u, "192.168.1.88", invalid=True)
 
-# 5) Malformed lines to test error handling
-text.insert(10, "this line is garbage")
-text.insert(30, "2026-12-12 09:20:00 SUCCESS user=alice")   # missing IP
-text.insert(50, "")                                          # empty line
+    events.sort(key=lambda p: p[0])
+    text = [l for _, l in events]
+    text.insert(8, "this is not a syslog line")
+    text.insert(40, "")
+    with open("sample_syslog_auth.log", "w") as f:
+        f.write("\n".join(text) + "\n")
+    print(f"Wrote {len(text)} lines to sample_syslog_auth.log")
 
-with open("sample_auth.log", "w") as f:
-    f.write("\n".join(text) + "\n")
 
-print(f"Wrote {len(text)} lines to sample_auth.log")
+make_simple()
+make_syslog()
