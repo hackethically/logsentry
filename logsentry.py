@@ -5,6 +5,8 @@ Week 3: Linux auth.log format, CSV + JSON export, safe error handling, --follow
 """
 import argparse
 import csv
+import io
+import ipaddress
 import json
 import os
 import re
@@ -112,33 +114,65 @@ def open_log(path):
         raise LogError(f"could not open '{path}': {e.strerror}")
 
 
-def read_log(path, parser, fmt="simple"):
-    """Return (entries, stats). Never crashes on bad lines."""
+def analyse_lines(lines, parser, fmt="simple", label="log"):
+    """Parse any iterable of lines. Return (entries, stats). Never crashes on bad lines.
+    Raises LogError if the input is empty or nothing matched the format."""
     entries = []
     stats = {"total": 0, "malformed": 0, "ignored": 0}
+    for line in lines:
+        stats["total"] += 1
+        entry = parser(line)
+        if entry:
+            entries.append(entry)
+        elif fmt == "auth" and SYSLOG_PREFIX.match(line.strip()):
+            stats["ignored"] += 1          # valid syslog line, just not a login event
+        else:
+            stats["malformed"] += 1
+
+    if stats["total"] == 0:
+        raise LogError(f"'{label}' is empty - nothing to analyse.")
+    if not entries:
+        if stats["ignored"]:
+            raise LogError(f"no ssh login events found in '{label}' "
+                           f"({stats['ignored']} other log lines were ignored).")
+        raise LogError(f"no lines in '{label}' matched --format {fmt}. "
+                       f"Did you choose the right format? Options: {', '.join(FORMATS)}.")
+    return entries, stats
+
+
+def read_log(path, parser, fmt="simple"):
+    """Read a log file from disk. Return (entries, stats)."""
     try:
         with open_log(path) as f:
-            for line in f:
-                stats["total"] += 1
-                entry = parser(line)
-                if entry:
-                    entries.append(entry)
-                elif fmt == "auth" and SYSLOG_PREFIX.match(line.strip()):
-                    stats["ignored"] += 1      # valid syslog line, just not a login event
-                else:
-                    stats["malformed"] += 1
+            return analyse_lines(f, parser, fmt, label=path)
     except OSError as e:
         raise LogError(f"error while reading '{path}': {e.strerror}")
 
-    if stats["total"] == 0:
-        raise LogError(f"'{path}' is empty - nothing to analyse.")
-    if not entries:
-        if stats["ignored"]:
-            raise LogError(f"no ssh login events found in '{path}' "
-                           f"({stats['ignored']} other log lines were ignored).")
-        raise LogError(f"no lines in '{path}' matched --format {fmt}. "
-                       f"Did you choose the right format? Options: {', '.join(FORMATS)}.")
-    return entries, stats
+
+def detect_format(lines, year):
+    """Guess the log format from the first lines. Returns 'simple', 'auth' or None."""
+    sample = [l for l in lines if l.strip()][:200]
+    simple = sum(1 for l in sample if parse_line(l))
+    auth = sum(1 for l in sample if SYSLOG_PREFIX.match(l.strip()))
+    if simple == 0 and auth == 0:
+        return None
+    return "simple" if simple >= auth else "auth"
+
+
+# Internal (private) address ranges. Anything else counts as "public" (external).
+PRIVATE_NETS = [ipaddress.ip_network(n) for n in (
+    "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8",
+    "169.254.0.0/16", "::1/128", "fc00::/7", "fe80::/10")]
+
+
+def ip_scope(ip):
+    """'private' (internal), 'public' (external) or 'unknown' (not a valid IP)."""
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return "unknown"
+    internal = any(addr in n for n in PRIVATE_NETS if n.version == addr.version)
+    return "private" if internal else "public"
 
 
 # ---------------- detection (Week 2) ----------------
@@ -193,23 +227,39 @@ def find_spraying(entries, min_users=SPRAY_USER_THRESHOLD,
     return flagged
 
 
-def build_alerts(entries):
+def build_alerts(entries, threshold=FAIL_THRESHOLD, window_seconds=WINDOW_SECONDS,
+                 spray_users=SPRAY_USER_THRESHOLD):
     """Run every rule and return alerts as dicts: time, ip, user, count, rule."""
     alerts = []
-    for ip, info in find_bursts(entries, "ip").items():
+    for ip, info in find_bursts(entries, "ip", threshold, window_seconds).items():
         alerts.append({"time": info["first"].strftime(TIME_FORMAT), "ip": ip,
                        "user": ",".join(info["users"]), "count": info["count"],
                        "rule": "brute_force_ip"})
-    for user, info in find_bursts(entries, "user").items():
+    for user, info in find_bursts(entries, "user", threshold, window_seconds).items():
         alerts.append({"time": info["first"].strftime(TIME_FORMAT),
                        "ip": ",".join(info["ips"]), "user": user,
                        "count": info["count"], "rule": "brute_force_user"})
-    for ip, info in find_spraying(entries).items():
+    for ip, info in find_spraying(entries, spray_users, window_seconds).items():
         alerts.append({"time": info["first"].strftime(TIME_FORMAT), "ip": ip,
                        "user": ",".join(info["users"]), "count": len(info["users"]),
                        "rule": "password_spraying"})
     alerts.sort(key=lambda a: (a["time"], a["rule"]))
     return alerts
+
+
+def suspicious_successes(entries, alerts):
+    """Successful logins from an IP AFTER that IP was flagged. This is the
+    'did the attacker get in?' question, and the most important one in an incident."""
+    flagged = {}
+    for a in alerts:
+        ips = a["ip"].split(",") if a["rule"] == "brute_force_user" else [a["ip"]]
+        when = datetime.strptime(a["time"], TIME_FORMAT)
+        for ip in ips:
+            flagged[ip] = min(when, flagged.get(ip, when))
+    hits = [e for e in entries if e["status"] == "SUCCESS"
+            and e["ip"] in flagged and e["time"] >= flagged[e["ip"]]]
+    hits.sort(key=lambda e: e["time"])
+    return [{"time": e["timestamp"], "ip": e["ip"], "user": e["user"]} for e in hits]
 
 
 # ---------------- export (Week 3) ----------------
@@ -220,6 +270,16 @@ def csv_safe(value):
     return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
 
 
+def alerts_to_csv_text(alerts):
+    """Alerts as CSV text (used by the file export and the dashboard download)."""
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=CSV_FIELDS)
+    writer.writeheader()
+    for a in alerts:
+        writer.writerow({k: csv_safe(a[k]) for k in CSV_FIELDS})
+    return buf.getvalue()
+
+
 def export_alerts(alerts, out_dir):
     """Write alerts.csv and alerts.json. Returns the two file paths."""
     csv_path = os.path.join(out_dir, "alerts.csv")
@@ -227,10 +287,7 @@ def export_alerts(alerts, out_dir):
     try:
         os.makedirs(out_dir, exist_ok=True)
         with open(csv_path, "w", newline="", encoding="utf-8") as f:
-            writer = csv.DictWriter(f, fieldnames=CSV_FIELDS)
-            writer.writeheader()
-            for a in alerts:
-                writer.writerow({k: csv_safe(a[k]) for k in CSV_FIELDS})
+            f.write(alerts_to_csv_text(alerts))
         with open(json_path, "w", encoding="utf-8") as f:
             json.dump(alerts, f, indent=2)
     except OSError as e:

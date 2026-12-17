@@ -2,6 +2,8 @@
 Creates two files, all users and IPs are made up (private 192.168.1.x range):
   sample_auth.log          - simple LogSentry format
   sample_syslog_auth.log   - Linux auth.log (syslog) format
+  sample_incident_auth.log - auth.log format with a story: spray -> brute force -> login
+Public-looking addresses use 203.0.113.x / 198.51.100.x, ranges reserved for documentation.
 """
 import random
 from datetime import datetime, timedelta
@@ -93,5 +95,79 @@ def make_syslog():
     print(f"Wrote {len(text)} lines to sample_syslog_auth.log")
 
 
+
+
+# ------------------------------------------------------------------ incident
+def make_incident():
+    rng = random.Random(11)
+    base = datetime(2026, 12, 12, 8, 55, 0)
+    events = []
+    staff = {"alice": "192.168.1.10", "bob": "192.168.1.20",
+             "charlie": "192.168.1.30", "diana": "192.168.1.40"}
+
+    def put(when, proc, text, pid=True):
+        tag = f"{proc}[{rng.randint(1000, 30000)}]" if pid else proc
+        events.append((when, f"{when:%b} {when.day:>2} {when:%H:%M:%S} web-01 {tag}: {text}"))
+
+    def ssh(when, result, user, ip, invalid=False):
+        who = f"invalid user {user}" if invalid else user
+        word = "Failed" if result == "Failed" else "Accepted"
+        method = "password"
+        port = rng.randint(30000, 60000)
+        put(when, "sshd", f"{word} {method} for {who} from {ip} port {port} ssh2")
+
+    # 1) normal staff activity
+    t = base
+    for _ in range(40):
+        t += timedelta(seconds=rng.randint(20, 150))
+        user = rng.choice(list(staff))
+        kind = rng.choices(["ok", "cron", "sudo", "typo"], weights=[65, 12, 12, 11])[0]
+        if kind == "ok":
+            ssh(t, "Accepted", user, staff[user])
+        elif kind == "cron":
+            put(t, "CRON", "pam_unix(cron:session): session opened for user root(uid=0) by (uid=0)")
+        elif kind == "sudo":
+            put(t, "sudo", f"{user} : TTY=pts/0 ; PWD=/home/{user} ; USER=root ; COMMAND=/usr/bin/apt update", pid=False)
+        else:
+            ssh(t, "Failed", user, staff[user])
+
+    # 2) harmless: bob mistypes his password twice, then gets in
+    d = datetime(2026, 12, 12, 9, 5, 0)
+    ssh(d, "Failed", "bob", staff["bob"])
+    ssh(d + timedelta(seconds=7), "Failed", "bob", staff["bob"])
+    ssh(d + timedelta(seconds=15), "Accepted", "bob", staff["bob"])
+
+    # 3) external attacker 1: password spraying common usernames
+    sp = datetime(2026, 12, 12, 9, 12, 0)
+    for k, u in enumerate(["root", "admin", "test", "ubuntu", "oracle", "postgres"]):
+        ssh(sp + timedelta(seconds=5 * k), "Failed", u, "203.0.113.45", invalid=(u != "root" and u != "ubuntu"))
+
+    # 4) a second external IP just pokes around (below threshold)
+    for k in range(2):
+        ssh(datetime(2026, 12, 12, 9, 18, 0) + timedelta(seconds=40 * k), "Failed", "admin", "198.51.100.23")
+
+    # 5) same attacker returns: brute force against admin
+    bf = datetime(2026, 12, 12, 9, 25, 0)
+    for k in range(12):
+        ssh(bf + timedelta(seconds=3 * k), "Failed", "admin", "203.0.113.45")
+
+    # 6) ...and gets in
+    ssh(datetime(2026, 12, 12, 9, 26, 10), "Accepted", "admin", "203.0.113.45")
+    put(datetime(2026, 12, 12, 9, 26, 45), "sudo",
+        "admin : TTY=pts/1 ; PWD=/home/admin ; USER=root ; COMMAND=/usr/bin/cat /etc/shadow", pid=False)
+
+    # 7) slow, low-volume guessing from inside: 5 failures over an hour (not flagged)
+    for k in range(5):
+        ssh(datetime(2026, 12, 12, 9, 0, 0) + timedelta(minutes=12 * k + 3), "Failed", "charlie", "192.168.1.77")
+
+    events.sort(key=lambda p: p[0])
+    text = [l for _, l in events]
+    text.insert(12, "this is not a syslog line")
+    with open("sample_incident_auth.log", "w") as f:
+        f.write("\n".join(text) + "\n")
+    print(f"Wrote {len(text)} lines to sample_incident_auth.log")
+
+
 make_simple()
 make_syslog()
+make_incident()

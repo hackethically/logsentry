@@ -1,0 +1,71 @@
+Dec 12 08:57:15 web-01 sshd[20247]: Accepted password for diana from 192.168.1.40 port 58018 ssh2
+Dec 12 08:58:23 web-01 sudo: bob : TTY=pts/0 ; PWD=/home/bob ; USER=root ; COMMAND=/usr/bin/apt update
+Dec 12 09:00:44 web-01 sshd[5646]: Accepted password for bob from 192.168.1.20 port 39941 ssh2
+Dec 12 09:01:27 web-01 sshd[15843]: Accepted password for alice from 192.168.1.10 port 42981 ssh2
+Dec 12 09:02:27 web-01 sudo: alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/apt update
+Dec 12 09:03:00 web-01 sshd[26904]: Failed password for charlie from 192.168.1.77 port 43669 ssh2
+Dec 12 09:03:03 web-01 sshd[8927]: Accepted password for alice from 192.168.1.10 port 58821 ssh2
+Dec 12 09:03:30 web-01 sshd[28604]: Accepted password for diana from 192.168.1.40 port 49364 ssh2
+Dec 12 09:04:40 web-01 sshd[1150]: Accepted password for bob from 192.168.1.20 port 46376 ssh2
+Dec 12 09:05:00 web-01 sshd[22526]: Failed password for bob from 192.168.1.20 port 40845 ssh2
+Dec 12 09:05:07 web-01 sshd[23649]: Failed password for bob from 192.168.1.20 port 54015 ssh2
+Dec 12 09:05:15 web-01 sshd[20150]: Accepted password for bob from 192.168.1.20 port 47102 ssh2
+this is not a syslog line
+Dec 12 09:05:21 web-01 CRON[14329]: pam_unix(cron:session): session opened for user root(uid=0) by (uid=0)
+Dec 12 09:06:02 web-01 sshd[17806]: Accepted password for charlie from 192.168.1.30 port 37525 ssh2
+Dec 12 09:07:35 web-01 sshd[4536]: Accepted password for alice from 192.168.1.10 port 55109 ssh2
+Dec 12 09:09:37 web-01 sudo: alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/apt update
+Dec 12 09:11:35 web-01 sshd[23442]: Failed password for alice from 192.168.1.10 port 57764 ssh2
+Dec 12 09:11:55 web-01 sshd[2714]: Accepted password for bob from 192.168.1.20 port 59827 ssh2
+Dec 12 09:12:00 web-01 sshd[20329]: Failed password for root from 203.0.113.45 port 34598 ssh2
+Dec 12 09:12:05 web-01 sshd[1586]: Failed password for invalid user admin from 203.0.113.45 port 31149 ssh2
+Dec 12 09:12:10 web-01 sshd[12713]: Failed password for invalid user test from 203.0.113.45 port 45558 ssh2
+Dec 12 09:12:15 web-01 sshd[11217]: Failed password for ubuntu from 203.0.113.45 port 52969 ssh2
+Dec 12 09:12:20 web-01 sshd[1696]: Failed password for invalid user oracle from 203.0.113.45 port 31099 ssh2
+Dec 12 09:12:25 web-01 sshd[21846]: Failed password for invalid user postgres from 203.0.113.45 port 49607 ssh2
+Dec 12 09:14:15 web-01 sshd[14755]: Failed password for diana from 192.168.1.40 port 43022 ssh2
+Dec 12 09:14:53 web-01 sudo: bob : TTY=pts/0 ; PWD=/home/bob ; USER=root ; COMMAND=/usr/bin/apt update
+Dec 12 09:15:00 web-01 sshd[29294]: Failed password for charlie from 192.168.1.77 port 30991 ssh2
+Dec 12 09:16:22 web-01 sshd[1496]: Accepted password for charlie from 192.168.1.30 port 40898 ssh2
+Dec 12 09:18:00 web-01 sshd[16801]: Failed password for admin from 198.51.100.23 port 32452 ssh2
+Dec 12 09:18:26 web-01 sshd[4311]: Accepted password for alice from 192.168.1.10 port 53167 ssh2
+Dec 12 09:18:40 web-01 sshd[24936]: Failed password for admin from 198.51.100.23 port 32204 ssh2
+Dec 12 09:18:48 web-01 sshd[6822]: Accepted password for alice from 192.168.1.10 port 45952 ssh2
+Dec 12 09:19:56 web-01 sshd[26215]: Accepted password for diana from 192.168.1.40 port 53982 ssh2
+Dec 12 09:20:49 web-01 sshd[13938]: Accepted password for diana from 192.168.1.40 port 33817 ssh2
+Dec 12 09:22:56 web-01 sshd[27326]: Accepted password for bob from 192.168.1.20 port 58322 ssh2
+Dec 12 09:24:33 web-01 sshd[28996]: Accepted password for alice from 192.168.1.10 port 42919 ssh2
+Dec 12 09:25:00 web-01 sshd[11449]: Failed password for admin from 203.0.113.45 port 40192 ssh2
+Dec 12 09:25:03 web-01 sshd[3373]: Failed password for admin from 203.0.113.45 port 34476 ssh2
+Dec 12 09:25:06 web-01 sshd[15846]: Failed password for admin from 203.0.113.45 port 32466 ssh2
+Dec 12 09:25:09 web-01 sshd[13051]: Failed password for admin from 203.0.113.45 port 47894 ssh2
+Dec 12 09:25:12 web-01 sshd[2457]: Failed password for admin from 203.0.113.45 port 54150 ssh2
+Dec 12 09:25:15 web-01 sshd[25152]: Failed password for admin from 203.0.113.45 port 59497 ssh2
+Dec 12 09:25:18 web-01 sshd[15468]: Failed password for alice from 192.168.1.10 port 36987 ssh2
+Dec 12 09:25:18 web-01 sshd[24058]: Failed password for admin from 203.0.113.45 port 54154 ssh2
+Dec 12 09:25:21 web-01 sshd[26993]: Failed password for admin from 203.0.113.45 port 34244 ssh2
+Dec 12 09:25:24 web-01 sshd[12194]: Failed password for admin from 203.0.113.45 port 59982 ssh2
+Dec 12 09:25:27 web-01 sshd[3782]: Failed password for admin from 203.0.113.45 port 41528 ssh2
+Dec 12 09:25:30 web-01 sshd[16508]: Failed password for admin from 203.0.113.45 port 52450 ssh2
+Dec 12 09:25:33 web-01 sshd[3545]: Failed password for admin from 203.0.113.45 port 59518 ssh2
+Dec 12 09:26:10 web-01 sshd[29091]: Accepted password for admin from 203.0.113.45 port 58544 ssh2
+Dec 12 09:26:44 web-01 sudo: alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/apt update
+Dec 12 09:26:45 web-01 sudo: admin : TTY=pts/1 ; PWD=/home/admin ; USER=root ; COMMAND=/usr/bin/cat /etc/shadow
+Dec 12 09:27:00 web-01 sshd[19769]: Failed password for charlie from 192.168.1.77 port 46381 ssh2
+Dec 12 09:28:28 web-01 sshd[3952]: Accepted password for charlie from 192.168.1.30 port 32434 ssh2
+Dec 12 09:29:41 web-01 sshd[13179]: Accepted password for bob from 192.168.1.20 port 42080 ssh2
+Dec 12 09:31:57 web-01 sshd[28274]: Failed password for bob from 192.168.1.20 port 45850 ssh2
+Dec 12 09:32:51 web-01 sshd[11184]: Accepted password for diana from 192.168.1.40 port 35050 ssh2
+Dec 12 09:34:09 web-01 CRON[6192]: pam_unix(cron:session): session opened for user root(uid=0) by (uid=0)
+Dec 12 09:35:19 web-01 sudo: diana : TTY=pts/0 ; PWD=/home/diana ; USER=root ; COMMAND=/usr/bin/apt update
+Dec 12 09:35:59 web-01 sshd[2268]: Accepted password for diana from 192.168.1.40 port 33573 ssh2
+Dec 12 09:37:24 web-01 CRON[13832]: pam_unix(cron:session): session opened for user root(uid=0) by (uid=0)
+Dec 12 09:38:49 web-01 sudo: diana : TTY=pts/0 ; PWD=/home/diana ; USER=root ; COMMAND=/usr/bin/apt update
+Dec 12 09:39:00 web-01 sshd[21478]: Failed password for charlie from 192.168.1.77 port 30476 ssh2
+Dec 12 09:41:14 web-01 sshd[3253]: Accepted password for charlie from 192.168.1.30 port 53604 ssh2
+Dec 12 09:42:06 web-01 sshd[28931]: Accepted password for bob from 192.168.1.20 port 51414 ssh2
+Dec 12 09:42:44 web-01 sshd[7683]: Accepted password for charlie from 192.168.1.30 port 59981 ssh2
+Dec 12 09:43:08 web-01 sshd[9161]: Accepted password for alice from 192.168.1.10 port 44604 ssh2
+Dec 12 09:43:43 web-01 sshd[18399]: Accepted password for alice from 192.168.1.10 port 42084 ssh2
+Dec 12 09:44:36 web-01 sshd[15756]: Accepted password for alice from 192.168.1.10 port 59194 ssh2
+Dec 12 09:51:00 web-01 sshd[13528]: Failed password for charlie from 192.168.1.77 port 51701 ssh2

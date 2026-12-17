@@ -201,3 +201,80 @@ def test_anonymizer_removes_real_names_and_ips():
     for secret in ("gunjan", "priya", "49.36.10.20", "2401:4900", "laptop"):
         assert secret not in out
     assert out.count("\n") == 1          # sudo line dropped, 2 ssh lines kept
+
+
+# ======================= Week 4 tests =======================
+from logsentry import (alerts_to_csv_text, analyse_lines, detect_format, ip_scope,
+                       suspicious_successes)
+
+
+def test_ip_scope_private_and_public():
+    assert ip_scope("192.168.1.5") == "private"
+    assert ip_scope("10.1.2.3") == "private"
+    assert ip_scope("172.16.0.9") == "private"
+    assert ip_scope("::1") == "private"
+    assert ip_scope("203.0.113.45") == "public"
+    assert ip_scope("8.8.8.8") == "public"
+    assert ip_scope("172.32.0.1") == "public"          # just outside 172.16.0.0/12
+    assert ip_scope("999.1.1.1") == "unknown"
+
+
+def test_detect_format():
+    simple = ["2026-12-12 09:00:41 FAILED user=bob ip=192.168.1.23"]
+    auth = [FAIL]
+    assert detect_format(simple, 2026) == "simple"
+    assert detect_format(auth, 2026) == "auth"
+    assert detect_format(["hello", "world"], 2026) is None
+
+
+def test_analyse_lines_works_on_uploaded_text():
+    text = (FAIL + "\ngarbage\n").splitlines()          # what the dashboard passes in
+    entries, stats = analyse_lines(text, get_parser("auth", 2026), "auth", label="upload.log")
+    assert len(entries) == 1 and stats["malformed"] == 1
+
+
+def test_analyse_lines_empty_upload_message_names_the_file():
+    with pytest.raises(LogError, match="upload.log"):
+        analyse_lines([], parse_line, "simple", label="upload.log")
+
+
+def test_build_alerts_respects_custom_settings():
+    entries = [make(s * 10) for s in range(3)]
+    assert build_alerts(entries) == []                              # 3 < default 5
+    assert build_alerts(entries, threshold=3, window_seconds=60)    # flagged with 3
+
+
+def test_suspicious_success_after_attack_is_found():
+    attack = [make(s, ip="203.0.113.9") for s in (0, 2, 4, 6, 8)]
+    login = make(30, status="SUCCESS", ip="203.0.113.9")
+    before = make(-60, status="SUCCESS", ip="203.0.113.9")          # earlier login: not suspicious
+    other = make(30, status="SUCCESS", ip="192.168.1.5")
+    entries = attack + [login, before, other]
+    hits = suspicious_successes(entries, build_alerts(entries))
+    assert [h["ip"] for h in hits] == ["203.0.113.9"]
+    assert hits[0]["time"] == login["timestamp"]
+
+
+def test_no_success_hit_when_attacker_never_gets_in():
+    entries = [make(s) for s in (0, 2, 4, 6, 8)]
+    assert suspicious_successes(entries, build_alerts(entries)) == []
+
+
+def test_alerts_to_csv_text_has_header_and_is_safe():
+    text = alerts_to_csv_text([{"time": "t", "ip": "1.1.1.1", "user": "=evil()", "count": 5, "rule": "r"}])
+    assert text.splitlines()[0] == "time,ip,user,count,rule"
+    assert "'=evil()" in text
+
+
+def test_dashboard_runs_with_sample_log():
+    pytest.importorskip("streamlit")
+    pytest.importorskip("pandas")
+    from streamlit.testing.v1 import AppTest
+    at = AppTest.from_file("app.py", default_timeout=30).run()
+    assert not at.exception
+    at.checkbox[0].check().run()                      # "use the built-in sample log"
+    assert not at.exception
+    values = {m.label: m.value for m in at.metric}
+    assert values["Alerts"] == "3"
+    assert values["Failed logins"] == "31"
+    assert any("compromised" in e.value for e in at.error)   # attacker got in
